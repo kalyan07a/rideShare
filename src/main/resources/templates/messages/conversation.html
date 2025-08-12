@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Messages - LocalRide</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        
+        body {
+            display: flex;
+            min-height: 100vh;
+            background-color: #f5f5f5;
+        }
+        
+        .sidebar {
+            width: 250px;
+            background-color: #4a6fa5;
+            color: white;
+            padding: 20px;
+            height: 100vh;
+            position: fixed;
+        }
+        
+        .logo {
+            font-size: 24px;
+            font-weight: bold;
+            margin-bottom: 30px;
+            text-align: center;
+        }
+        
+        nav {
+            display: flex;
+            flex-direction: column;
+        }
+        
+        nav a {
+            color: white;
+            text-decoration: none;
+            padding: 12px 15px;
+            margin: 5px 0;
+            border-radius: 5px;
+            transition: background-color 0.3s;
+        }
+        
+        nav a:hover {
+            background-color: #166088;
+        }
+        
+        nav a.active {
+            background-color: #166088;
+            font-weight: bold;
+        }
+        
+        .main-content {
+            flex: 1;
+            margin-left: 250px;
+            padding: 20px;
+        }
+        
+        header {
+            margin-bottom: 30px;
+            padding-bottom: 15px;
+            border-bottom: 1px solid #ddd;
+        }
+        
+        .content {
+            background-color: white;
+            padding: 20px;
+            border-radius: 5px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        }
+        
+        .chat-container {
+            display: flex;
+            flex-direction: column;
+            height: 70vh;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        
+        .messages {
+            flex: 1;
+            padding: 15px;
+            overflow-y: auto;
+        }
+        
+        .message {
+            max-width: 70%;
+            padding: 10px 15px;
+            margin-bottom: 10px;
+            border-radius: 18px;
+        }
+        
+        .message.sent {
+            background-color: #4fc3f7;
+            color: white;
+            margin-left: auto;
+        }
+        
+        .message.received {
+            background-color: #f1f1f1;
+            margin-right: auto;
+        }
+        
+        .message small {
+            display: block;
+            font-size: 0.8em;
+            opacity: 0.7;
+            margin-top: 5px;
+        }
+        
+        .message-input {
+            display: flex;
+            padding: 10px;
+            border-top: 1px solid #ddd;
+        }
+        
+        .message-input input {
+            flex: 1;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 18px;
+            margin-right: 10px;
+        }
+        
+        .message-input button {
+            padding: 10px 20px;
+            background-color: #4a6fa5;
+            color: white;
+            border: none;
+            border-radius: 18px;
+            cursor: pointer;
+        }
+        
+        .message-input button:hover {
+            background-color: #166088;
+        }
+    </style>
+</head>
+<body>
+    <div class="sidebar">
+        <div class="logo">LocalRide</div>
+        <nav>
+            <a href="/dashboard">Dashboard</a>
+            <a href="/routes/my-routes">My Routes</a>
+            <a href="/routes/search">Find Routes</a>
+            <a href="/messages" class="active">Messages</a>
+            <a href="/profile">Profile Settings</a>
+            <a href="/logout">Logout</a>
+        </nav>
+    </div>
+    
+    <div class="main-content">
+        <header>
+            <h1>Chat with <span th:text="${otherUser.name}"></span></h1>
+        </header>
+        
+        <div class="content">
+            <div class="chat-container">
+                <div class="messages" id="messages">
+                    <div th:each="message : ${messages}" 
+                         th:class="${message.sender.id == #authentication.principal.id} ? 'message sent' : 'message received'">
+                        <p th:text="${message.content}"></p>
+                        <small th:text="${message.timestamp}"></small>
+                    </div>
+                </div>
+                
+                <div class="message-input">
+                    <input type="text" id="messageInput" placeholder="Type your message...">
+                    <button id="sendButton">Send</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        // WebSocket connection
+        const socket = new SockJS('/ws');
+        const stompClient = Stomp.over(socket);
+
+        stompClient.connect({}, function(frame) {
+            console.log('Connected: ' + frame);
+            
+            // Subscribe to personal queue
+            stompClient.subscribe('/user/queue/messages', function(message) {
+                showMessage(JSON.parse(message.body));
+            });
+            
+            // Subscribe to conversation topic
+            stompClient.subscribe(`/topic/conversation/${Math.min(userId, otherUserId)}-${Math.max(userId, otherUserId)}`, 
+                function(message) {
+                    showMessage(JSON.parse(message.body));
+                }
+            );
+        });
+
+        // Send message
+        document.getElementById('sendButton').addEventListener('click', function() {
+            const messageInput = document.getElementById('messageInput');
+            const content = messageInput.value.trim();
+            
+            if (content) {
+                const message = {
+                    senderId: userId,
+                    receiverId: otherUserId,
+                    content: content,
+                    timestamp: new Date().toISOString()
+                };
+                
+                stompClient.send("/app/chat", {}, JSON.stringify(message));
+                messageInput.value = '';
+            }
+        });
+
+        // Display message
+        function showMessage(message) {
+            const messagesDiv = document.getElementById('messages');
+            const messageDiv = document.createElement('div');
+            
+            messageDiv.classList.add('message');
+            messageDiv.classList.add(message.senderId === userId ? 'sent' : 'received');
+            
+            messageDiv.innerHTML = `
+                <p>${message.content}</p>
+                <small>${new Date(message.timestamp).toLocaleString()}</small>
+            `;
+            
+            messagesDiv.appendChild(messageDiv);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        // Handle Enter key
+        document.getElementById('messageInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                document.getElementById('sendButton').click();
+            }
+        });
+
+        const userId = [[${#authentication.principal.id}]];
+        const otherUserId = [[${otherUser.id}]];
+    </script>
+</body>
+</html>
